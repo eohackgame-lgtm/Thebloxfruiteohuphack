@@ -415,39 +415,60 @@ do
     statsNote.Font = Enum.Font.Gotham
     statsNote.Parent = InfoPanel
 
-    -- 發送網路請求（自動選執行器支援的函式）
+    -- 發送網路請求（先用執行器的 request，失敗再改用 game:HttpGet）
+    -- 成功回傳內容；失敗回傳 nil 和原因
     local function httpGet(url)
         local requestFn = (syn and syn.request) or (http and http.request)
             or http_request or request
+        local reason = "執行器沒有網路請求函式"
         if requestFn then
-            local res = requestFn({ Url = url, Method = "GET" })
-            if res and (res.StatusCode == nil or res.StatusCode == 200) then
-                return res.Body
+            local ok, res = pcall(requestFn, { Url = url, Method = "GET" })
+            if ok and type(res) == "table" then
+                if (res.StatusCode == nil or res.StatusCode == 200) and res.Body then
+                    return res.Body
+                end
+                reason = "HTTP " .. tostring(res.StatusCode)
+            else
+                reason = tostring(res)
             end
-            return nil
         end
-        return game:HttpGet(url)
+        local ok2, body = pcall(function() return game:HttpGet(url) end)
+        if ok2 and type(body) == "string" then
+            return body
+        end
+        return nil, reason .. " | HttpGet: " .. tostring(body)
     end
 
     -- action = "hit"（登記一次使用並回傳名單）或 "list"（只讀名單）
+    -- 成功回傳名單；失敗回傳 nil 和原因
     local function fetchStats(action)
         local url = STATS_URL .. "?key=" .. HttpService:UrlEncode(STATS_KEY)
             .. "&action=" .. action
         if action == "hit" then
             url = url .. "&name=" .. HttpService:UrlEncode(Player.Name)
         end
-        local ok, body = pcall(httpGet, url)
-        if not ok or not body then return nil end
+
+        local ok, body, err = pcall(httpGet, url)
+        if not ok then return nil, "程式錯誤: " .. tostring(body) end
+        if not body then return nil, "連線失敗: " .. tostring(err) end
+
         local ok2, data = pcall(function() return HttpService:JSONDecode(body) end)
-        if not ok2 or type(data) ~= "table" or type(data.users) ~= "table" then
-            return nil
+        if not ok2 or type(data) ~= "table" then
+            return nil, "回傳的不是資料，請確認部署時「誰可以存取」選「所有人」。收到: "
+                .. string.sub(tostring(body), 1, 60)
+        end
+        if data.error == "forbidden" then
+            return nil, "密鑰不對：STATS_KEY 要和 Apps Script 的 SECRET 完全一樣"
+        end
+        if type(data.users) ~= "table" then
+            return nil, "回傳格式不對: " .. string.sub(tostring(body), 1, 60)
         end
         return data.users
     end
 
-    local function showStats(users)
+    local function showStats(users, err)
         if not users then
-            statsLabel.Text = "無法取得統計（網路錯誤，或執行器不支援網路請求）"
+            statsLabel.Text = "無法取得統計\n原因：" .. tostring(err or "未知")
             return
         end
         if #users == 0 then
