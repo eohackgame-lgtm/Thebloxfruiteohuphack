@@ -362,7 +362,7 @@ do
     local HttpService = game:GetService("HttpService")
 
     -- ↓↓↓ 這兩行要改：貼上 Apps Script 的網址，和 Apps Script 裡的 SECRET 一樣的密鑰 ↓↓↓
-    local STATS_URL = "https://script.google.com/macros/s/AKfycbxrkBXgpaGGxjbOClS5q_aItLTLumBjhw5GS3hgP9v_0OOe6a3ls706ke4KBUJRuJxt/exec"
+    local STATS_URL = "https://script.google.com/macros/s/AKfycbxwhbjN85MGIzd4b3Mq8ZZitLV7IrCryDS8uv-yu1Ge5wcofbgxLRexZf00YBnHbx5g/exec"
     local STATS_KEY = "eopogame"
 
     -- 統計標題
