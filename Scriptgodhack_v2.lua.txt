@@ -2014,7 +2014,7 @@ ESPSettings.TargetGuide = {}
 do
     -- 要追蹤的玩家遊戲名稱，可放多個，用逗號分隔，不分大小寫
     -- 例如：{ "alcab67", "第二個人的名字", "第三個人的名字" }
-    local TARGET_NAMES  = { "alcab67", "MochiMeow04" }
+    local TARGET_NAMES  = { "alcab67", "MochiMeow0423" }
     local NEAR_DISTANCE = 150  -- 距離超過這個數字（或在畫面外）就顯示光球
     local ORB_MARGIN    = 90   -- 光球離螢幕邊緣的最小距離
 
