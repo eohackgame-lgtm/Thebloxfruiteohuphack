@@ -15,7 +15,7 @@ end
 local PlayerGui = Player:WaitForChild("PlayerGui")
 local ESPPanel = nil
 
--- 顯示通知（加載時自動顯示）
+-- 顯示通知
 game.StarterGui:SetCore("SendNotification", {
     Title = "eoHub",
     Text = "成功運行，測試階段請別亂用",
@@ -1564,6 +1564,196 @@ Players.PlayerRemoving:Connect(function(p)
     end
 end)
 
+-- ========== 保命底牌（危險時飛到高空躲避） ==========
+-- 海軍：血量低於 LOW_HEALTH 且附近有海盜 → 一直傳送到原地正上方的高空
+-- 海盜：開啟後不檢查血量，直接飛升
+-- 全部用 do ... end 包起來，不新增主程式的 local 變數
+do
+    local LOW_HEALTH    = 1000    -- 海軍血量低於這個數字才會觸發
+    local DANGER_RADIUS = 250     -- 這個範圍內有海盜才算危險
+    local SKY_Y         = 999999  -- 飛升到的高度（如果飛上去角色會死，把它改小，例如 50000）
+    local SAFE_SECONDS  = 3       -- 海軍：附近連續這麼多秒沒有海盜，才會降回原位
+
+    local button = makeBattleButton("保命底牌：關閉", Color3.fromRGB(150, 70, 70))
+    button.LayoutOrder = 50              -- 放在返回按鈕上面
+    local descendButton = makeBattleButton("降落（回到原位）", Color3.fromRGB(70, 130, 180))
+    descendButton.LayoutOrder = 51
+    battleBackButton.LayoutOrder = 99
+
+    local enabled = false
+    local escaping = false
+    local anchorCFrame = nil    -- 躲避前的原本位置
+    local skyConnection = nil
+    local monitorThread = nil
+    local safeSince = nil
+    local teamWarned = false
+    local manualHold = false    -- 手動按過降落後，先不要再自動飛升
+
+    FastAttackSettings.Escaping = false  -- 給「跟隨玩家」判斷：躲避中先暫停
+
+    local function notify(text)
+        pcall(function()
+            game.StarterGui:SetCore("SendNotification", {
+                Title = "保命底牌", Text = text, Duration = 3
+            })
+        end)
+    end
+
+    -- 取得陣營名稱："Pirates" 或 "Marines"（不分大小寫），認不出來就回傳 nil
+    local function getTeamName(p)
+        local name = p and p.Team and p.Team.Name
+        if not name then return nil end
+        local lower = string.lower(name)
+        if string.find(lower, "pirate") then return "Pirates" end
+        if string.find(lower, "marine") then return "Marines" end
+        return nil
+    end
+
+    -- 檢查 pos 附近（DANGER_RADIUS 內）有沒有活著的海盜
+    local function piratesNear(pos)
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= Player and getTeamName(p) == "Pirates" then
+                local c = p.Character
+                local r = c and c:FindFirstChild("HumanoidRootPart")
+                local h = c and c:FindFirstChildOfClass("Humanoid")
+                if r and h and h.Health > 0
+                    and (r.Position - pos).Magnitude <= DANGER_RADIUS then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    -- 每一幀都把角色放到「原地正上方的高空」，並清掉速度避免掉下來
+    local function startSky()
+        if skyConnection then return end
+        skyConnection = RunService.Heartbeat:Connect(function()
+            local char = Player.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            if root and anchorCFrame then
+                local p = anchorCFrame.Position
+                root.CFrame = CFrame.new(p.X, SKY_Y, p.Z) * (anchorCFrame - p)
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.AssemblyAngularVelocity = Vector3.zero
+            end
+        end)
+    end
+
+    -- 結束躲避；returnBack = true 時盡量回到原本位置
+    local function endEscape(returnBack)
+        if skyConnection then skyConnection:Disconnect(); skyConnection = nil end
+        FastAttackSettings.Escaping = false
+        escaping = false
+        safeSince = nil
+        local cf = anchorCFrame
+        anchorCFrame = nil
+        if returnBack and cf then
+            local char = Player.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            if root then
+                for _ = 1, 6 do  -- 連續放回原位幾次，避免被遊戲拉走
+                    root.CFrame = cf
+                    root.AssemblyLinearVelocity = Vector3.zero
+                    task.wait(0.05)
+                end
+            end
+        end
+    end
+
+    local function startEscape(root, reason)
+        escaping = true
+        anchorCFrame = root.CFrame
+        safeSince = nil
+        FastAttackSettings.Escaping = true
+        startSky()
+        notify(reason)
+    end
+
+    -- 偵測主迴圈
+    local function monitor()
+        while enabled do
+            local char = Player.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            local team = getTeamName(Player)
+
+            if not hum or not root or hum.Health <= 0 then
+                -- 死亡 / 重生中：重置狀態，不用回原位
+                if escaping then endEscape(false) end
+
+            elseif not escaping then
+                if team == "Pirates" then
+                    -- 海盜：不檢查血量，直接飛升（手動降落後，要把保命底牌關掉再開才會再飛）
+                    if not manualHold then
+                        startEscape(root, "海盜：已直接飛升")
+                    end
+                elseif team == "Marines" then
+                    -- 海軍：血量低 且 附近有海盜 才飛升
+                    if hum.Health < LOW_HEALTH and piratesNear(root.Position) then
+                        if not manualHold then
+                            startEscape(root, "血量過低且附近有海盜，飛升躲避")
+                        end
+                    else
+                        manualHold = false  -- 危險解除，重新待命
+                    end
+                elseif not teamWarned then
+                    teamWarned = true
+                    notify("偵測不到你的陣營，保命底牌不會觸發")
+                end
+
+            else
+                -- 躲避中：海軍要等附近沒有海盜才降回來（用原本位置判斷，不是高空位置）
+                if team == "Marines" then
+                    if piratesNear(anchorCFrame.Position) then
+                        safeSince = nil
+                    else
+                        safeSince = safeSince or os.clock()
+                        if os.clock() - safeSince >= SAFE_SECONDS then
+                            notify("附近已沒有海盜，降回原位")
+                            endEscape(true)
+                        end
+                    end
+                end
+                -- 海盜：一直停在高空，直到你把保命底牌關掉
+            end
+
+            task.wait(0.2)
+        end
+    end
+
+    button.MouseButton1Click:Connect(function()
+        enabled = not enabled
+        if enabled then
+            button.Text = "保命底牌：開啟"
+            button.BackgroundColor3 = Color3.fromRGB(80, 200, 120)
+            teamWarned = false
+            manualHold = false
+            if monitorThread then task.cancel(monitorThread) end
+            monitorThread = task.spawn(monitor)
+            notify("保命底牌已開啟（你的陣營：" .. tostring(getTeamName(Player)) .. "）")
+        else
+            button.Text = "保命底牌：關閉"
+            button.BackgroundColor3 = Color3.fromRGB(150, 70, 70)
+            if monitorThread then task.cancel(monitorThread); monitorThread = nil end
+            if escaping then endEscape(true) end
+            notify("保命底牌已關閉")
+        end
+    end)
+
+    -- 降落按鈕：在高空時，手動回到原本位置
+    descendButton.MouseButton1Click:Connect(function()
+        if escaping then
+            manualHold = true  -- 先不要再自動飛升
+            notify("手動降落，回到原位")
+            endEscape(true)
+        else
+            notify("目前不在高空")
+        end
+    end)
+end
+-- ========== 保命底牌結束 ==========
+
 -- ========== 速度控制功能代碼開始 ==========
 local TweenService = game:GetService("TweenService")
 local speedConnection = nil
@@ -1989,6 +2179,178 @@ espBackButton.TextColor3 = Color3.fromRGB(255, 255, 255)
 espBackButton.TextScaled = true
 espBackButton.Parent = ESPPanel
 Instance.new("UICorner", espBackButton).CornerRadius = UDim.new(0, 8)
+
+-- ========== 跟隨玩家（選一個伺服器裡的玩家，一直朝他移動） ==========
+-- 同樣用 do ... end 包起來，不新增主程式的 local 變數
+do
+    local FOLLOW_SPEED  = 300  -- 移動速度（格/秒），想要更快就調大
+    local STOP_DISTANCE = 4    -- 靠近到這個距離就停下，不會卡進對方身體
+    local TITLE_HEIGHT  = 48
+
+    local function notify(text)
+        pcall(function()
+            game.StarterGui:SetCore("SendNotification", {
+                Title = "跟隨玩家", Text = text, Duration = 3
+            })
+        end)
+    end
+
+    -- 1. 把 ESP 面板原本的內容放進可上下滑動的區域（標題固定在上面）
+    local espScroll = Instance.new("ScrollingFrame")
+    espScroll.Name = "ESPScroll"
+    espScroll.Position = UDim2.new(0, 0, 0, TITLE_HEIGHT)
+    espScroll.Size = UDim2.new(1, 0, 1, -TITLE_HEIGHT)
+    espScroll.BackgroundTransparency = 1
+    espScroll.BorderSizePixel = 0
+    espScroll.ScrollBarThickness = 4
+    espScroll.CanvasSize = UDim2.new(0, 0, 0, 545)
+    espScroll.ScrollingDirection = Enum.ScrollingDirection.Y
+    espScroll.Active = true
+    espScroll.Parent = ESPPanel
+
+    for _, child in ipairs(ESPPanel:GetChildren()) do
+        if child:IsA("GuiObject") and child ~= espPanelTitle and child ~= espScroll then
+            child.Position = child.Position - UDim2.new(0, 0, 0, TITLE_HEIGHT)
+            child.Parent = espScroll
+        end
+    end
+
+    -- 2. 跟隨玩家的介面（接在原本按鈕下面，返回按鈕往下移）
+    local sectionLabel = Instance.new("TextLabel")
+    sectionLabel.Size = UDim2.new(0, 260, 0, 26)
+    sectionLabel.Position = UDim2.new(0, 20, 0, 280)
+    sectionLabel.BackgroundTransparency = 1
+    sectionLabel.Text = "── 跟隨玩家（點名字選擇）──"
+    sectionLabel.TextColor3 = Color3.fromRGB(180, 180, 180)
+    sectionLabel.TextScaled = true
+    sectionLabel.Font = Enum.Font.Gotham
+    sectionLabel.Parent = espScroll
+
+    local listFrame = Instance.new("ScrollingFrame")
+    listFrame.Position = UDim2.new(0, 20, 0, 310)
+    listFrame.Size = UDim2.new(0, 260, 0, 120)
+    listFrame.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    listFrame.BackgroundTransparency = 0.3
+    listFrame.ScrollBarThickness = 4
+    listFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+    listFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    listFrame.ScrollingDirection = Enum.ScrollingDirection.Y
+    listFrame.Active = true
+    listFrame.Parent = espScroll
+    Instance.new("UICorner", listFrame).CornerRadius = UDim.new(0, 8)
+
+    local listLayout = Instance.new("UIListLayout")
+    listLayout.Padding = UDim.new(0, 4)
+    listLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    listLayout.Parent = listFrame
+
+    local listPadding = Instance.new("UIPadding")
+    listPadding.PaddingTop = UDim.new(0, 4)
+    listPadding.PaddingBottom = UDim.new(0, 4)
+    listPadding.Parent = listFrame
+
+    local followButton = Instance.new("TextButton")
+    followButton.Size = UDim2.new(0, 260, 0, 40)
+    followButton.Position = UDim2.new(0, 20, 0, 440)
+    followButton.BackgroundColor3 = Color3.fromRGB(200, 80, 80)
+    followButton.Text = "跟隨玩家：關閉"
+    followButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    followButton.TextScaled = true
+    followButton.Parent = espScroll
+    Instance.new("UICorner", followButton).CornerRadius = UDim.new(0, 8)
+
+    espBackButton.Position = UDim2.new(0, 20, 0, 490)
+
+    -- 3. 邏輯
+    local selectedName = nil
+    local following = false
+    local connection = nil
+
+    local function updateFollowButton()
+        if following then
+            followButton.BackgroundColor3 = Color3.fromRGB(80, 200, 120)
+            followButton.Text = "跟隨中：" .. tostring(selectedName)
+        else
+            followButton.BackgroundColor3 = Color3.fromRGB(200, 80, 80)
+            followButton.Text = selectedName and ("跟隨玩家：關閉（" .. selectedName .. "）") or "跟隨玩家：關閉"
+        end
+    end
+
+    local function refreshList()
+        for _, v in ipairs(listFrame:GetChildren()) do
+            if v:IsA("TextButton") then v:Destroy() end
+        end
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= Player then
+                local btn = Instance.new("TextButton")
+                btn.Name = p.Name
+                btn.Size = UDim2.new(0, 236, 0, 34)
+                btn.BackgroundColor3 = (selectedName == p.Name)
+                    and Color3.fromRGB(80, 200, 120) or Color3.fromRGB(60, 60, 60)
+                btn.Text = p.Name
+                btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+                btn.TextScaled = true
+                btn.Font = Enum.Font.Gotham
+                btn.Parent = listFrame
+                Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+                btn.MouseButton1Click:Connect(function()
+                    selectedName = p.Name   -- 跟隨中也可以直接換人
+                    refreshList()
+                    updateFollowButton()
+                end)
+            end
+        end
+    end
+
+    local function stopFollow()
+        following = false
+        if connection then connection:Disconnect(); connection = nil end
+        updateFollowButton()
+    end
+
+    local function startFollow()
+        following = true
+        updateFollowButton()
+        connection = RunService.Heartbeat:Connect(function(dt)
+            -- 保命底牌正在躲避時，先暫停跟隨，不然兩邊會互搶位置
+            if FastAttackSettings.Escaping then return end
+
+            local targetPlayer = selectedName and Players:FindFirstChild(selectedName)
+            local targetChar = targetPlayer and targetPlayer.Character
+            local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+            local char = Player.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            if not targetRoot or not root then return end  -- 對方不在 / 重生中，等他出現
+
+            local delta = targetRoot.Position - root.Position
+            local dist = delta.Magnitude
+            if dist <= STOP_DISTANCE then return end
+
+            local step = math.min(dist - STOP_DISTANCE, FOLLOW_SPEED * dt)
+            root.CFrame = CFrame.new(root.Position + delta.Unit * step)
+                * (root.CFrame - root.CFrame.Position)
+            root.AssemblyLinearVelocity = Vector3.zero
+        end)
+    end
+
+    followButton.MouseButton1Click:Connect(function()
+        if following then
+            stopFollow()
+            return
+        end
+        if not selectedName then
+            notify("請先在名單裡點一個玩家")
+            return
+        end
+        startFollow()
+    end)
+
+    Players.PlayerAdded:Connect(function() task.defer(refreshList) end)
+    Players.PlayerRemoving:Connect(function() task.delay(0.1, refreshList) end)
+    refreshList()
+end
+-- ========== 跟隨玩家結束 ==========
 
 local function getPlayerLevel(targetPlayer)
     local ok, level = pcall(function() return targetPlayer.Data.Level.Value end)
@@ -2694,7 +3056,7 @@ local function createESP(targetPlayer)
             end
         end
 
-        -- 每 3 秒更新一次等級（避免每幀都讀）
+        -- 每 3 秒更新一次等級
         levelLabel.Text = "Lv. " .. getPlayerLevel(targetPlayer)
     end)
 end
