@@ -325,7 +325,7 @@ infoText.Size = UDim2.new(0, 260, 0, 100)
 infoText.Position = UDim2.new(0, 20, 0, 20)
 infoText.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
 infoText.BackgroundTransparency = 0.3
-infoText.Text = "eoHub 信息頁面\n\n版本: E1.5\n功能: 自動海上飛行、自動到司法\n作者: eoHub團隊"
+infoText.Text = "eoHub 信息頁面\n\n版本: E1.5\n功能: 自動海上飛行、自動到司法、ESP果實，玩家、飛行、速度、追逐玩家\n作者: eoHub團隊"
 infoText.TextColor3 = Color3.fromRGB(255, 255, 255)
 infoText.TextScaled = true
 infoText.Font = Enum.Font.Gotham
@@ -2183,7 +2183,7 @@ Instance.new("UICorner", espBackButton).CornerRadius = UDim.new(0, 8)
 -- ========== 跟隨玩家（選一個伺服器裡的玩家，一直朝他移動） ==========
 -- 同樣用 do ... end 包起來，不新增主程式的 local 變數
 do
-    local FOLLOW_SPEED  = 300  -- 移動速度（格/秒），想要更快就調大
+    local FOLLOW_SPEED  = 250  -- 移動速度（格/秒），想要更快就調大
     local STOP_DISTANCE = 4    -- 靠近到這個距離就停下，不會卡進對方身體
     local TITLE_HEIGHT  = 48
 
