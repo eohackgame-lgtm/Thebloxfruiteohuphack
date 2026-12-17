@@ -1564,20 +1564,18 @@ Players.PlayerRemoving:Connect(function(p)
     end
 end)
 
--- ========== 保命底牌（危險時飛到高空躲避） ==========
--- 海軍：血量低於 LOW_HEALTH 且附近有海盜 → 一直傳送到原地正上方的高空
--- 海盜：開啟後不檢查血量，直接飛升
+-- ========== 保命底牌（血量過低就飛到高空躲避，直到按「結束躲避」） ==========
+-- 開啟後，只要血量低於 LOW_HEALTH 就一直傳送到原地正上方的高空
+-- 不管陣營、不管附近有沒有人；一直停在高空，直到你按「結束躲避」
 -- 全部用 do ... end 包起來，不新增主程式的 local 變數
 do
-    local LOW_HEALTH    = 1000    -- 海軍血量低於這個數字才會觸發
-    local DANGER_RADIUS = 250     -- 這個範圍內有海盜才算危險
-    local SKY_Y         = 999999  -- 飛升到的高度（如果飛上去角色會死，把它改小，例如 50000）
-    local SAFE_SECONDS  = 3       -- 海軍：附近連續這麼多秒沒有海盜，才會降回原位
+    local LOW_HEALTH = 1000    -- 血量低於這個數字就飛升
+    local SKY_Y      = 999999  -- 飛升到的高度（如果飛上去角色會死，把它改小，例如 50000）
 
     local button = makeBattleButton("保命底牌：關閉", Color3.fromRGB(150, 70, 70))
     button.LayoutOrder = 50              -- 放在返回按鈕上面
-    local descendButton = makeBattleButton("降落（回到原位）", Color3.fromRGB(70, 130, 180))
-    descendButton.LayoutOrder = 51
+    local endButton = makeBattleButton("結束躲避", Color3.fromRGB(70, 130, 180))
+    endButton.LayoutOrder = 51
     battleBackButton.LayoutOrder = 99
 
     local enabled = false
@@ -1585,9 +1583,7 @@ do
     local anchorCFrame = nil    -- 躲避前的原本位置
     local skyConnection = nil
     local monitorThread = nil
-    local safeSince = nil
-    local teamWarned = false
-    local manualHold = false    -- 手動按過降落後，先不要再自動飛升
+    local manualHold = false    -- 按過「結束躲避」後，要等血量回到 LOW_HEALTH 以上才會再次觸發
 
     FastAttackSettings.Escaping = false  -- 給「跟隨玩家」判斷：躲避中先暫停
 
@@ -1597,32 +1593,6 @@ do
                 Title = "保命底牌", Text = text, Duration = 3
             })
         end)
-    end
-
-    -- 取得陣營名稱："Pirates" 或 "Marines"（不分大小寫），認不出來就回傳 nil
-    local function getTeamName(p)
-        local name = p and p.Team and p.Team.Name
-        if not name then return nil end
-        local lower = string.lower(name)
-        if string.find(lower, "pirate") then return "Pirates" end
-        if string.find(lower, "marine") then return "Marines" end
-        return nil
-    end
-
-    -- 檢查 pos 附近（DANGER_RADIUS 內）有沒有活著的海盜
-    local function piratesNear(pos)
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= Player and getTeamName(p) == "Pirates" then
-                local c = p.Character
-                local r = c and c:FindFirstChild("HumanoidRootPart")
-                local h = c and c:FindFirstChildOfClass("Humanoid")
-                if r and h and h.Health > 0
-                    and (r.Position - pos).Magnitude <= DANGER_RADIUS then
-                    return true
-                end
-            end
-        end
-        return false
     end
 
     -- 每一幀都把角色放到「原地正上方的高空」，並清掉速度避免掉下來
@@ -1645,7 +1615,6 @@ do
         if skyConnection then skyConnection:Disconnect(); skyConnection = nil end
         FastAttackSettings.Escaping = false
         escaping = false
-        safeSince = nil
         local cf = anchorCFrame
         anchorCFrame = nil
         if returnBack and cf then
@@ -1661,64 +1630,35 @@ do
         end
     end
 
-    local function startEscape(root, reason)
+    local function startEscape(root)
         escaping = true
         anchorCFrame = root.CFrame
-        safeSince = nil
         FastAttackSettings.Escaping = true
         startSky()
-        notify(reason)
+        notify("血量低於 " .. LOW_HEALTH .. "，已飛升躲避（按「結束躲避」降落）")
     end
 
-    -- 偵測主迴圈
+    -- 偵測主迴圈：只看自己的血量
     local function monitor()
         while enabled do
             local char = Player.Character
             local hum = char and char:FindFirstChildOfClass("Humanoid")
             local root = char and char:FindFirstChild("HumanoidRootPart")
-            local team = getTeamName(Player)
 
             if not hum or not root or hum.Health <= 0 then
                 -- 死亡 / 重生中：重置狀態，不用回原位
                 if escaping then endEscape(false) end
 
             elseif not escaping then
-                if team == "Pirates" then
-                    -- 海盜：不檢查血量，直接飛升（手動降落後，要把保命底牌關掉再開才會再飛）
-                    if not manualHold then
-                        startEscape(root, "海盜：已直接飛升")
-                    end
-                elseif team == "Marines" then
-                    -- 海軍：血量低 且 附近有海盜 才飛升
-                    if hum.Health < LOW_HEALTH and piratesNear(root.Position) then
-                        if not manualHold then
-                            startEscape(root, "血量過低且附近有海盜，飛升躲避")
-                        end
-                    else
-                        manualHold = false  -- 危險解除，重新待命
-                    end
-                elseif not teamWarned then
-                    teamWarned = true
-                    notify("偵測不到你的陣營，保命底牌不會觸發")
+                if hum.Health < LOW_HEALTH then
+                    if not manualHold then startEscape(root) end
+                else
+                    manualHold = false  -- 血量恢復了，重新待命
                 end
-
-            else
-                -- 躲避中：海軍要等附近沒有海盜才降回來（用原本位置判斷，不是高空位置）
-                if team == "Marines" then
-                    if piratesNear(anchorCFrame.Position) then
-                        safeSince = nil
-                    else
-                        safeSince = safeSince or os.clock()
-                        if os.clock() - safeSince >= SAFE_SECONDS then
-                            notify("附近已沒有海盜，降回原位")
-                            endEscape(true)
-                        end
-                    end
-                end
-                -- 海盜：一直停在高空，直到你把保命底牌關掉
             end
+            -- 躲避中：什麼都不做，一直停在高空，直到按「結束躲避」
 
-            task.wait(0.2)
+            task.wait(0.1)
         end
     end
 
@@ -1727,11 +1667,10 @@ do
         if enabled then
             button.Text = "保命底牌：開啟"
             button.BackgroundColor3 = Color3.fromRGB(80, 200, 120)
-            teamWarned = false
             manualHold = false
             if monitorThread then task.cancel(monitorThread) end
             monitorThread = task.spawn(monitor)
-            notify("保命底牌已開啟（你的陣營：" .. tostring(getTeamName(Player)) .. "）")
+            notify("保命底牌已開啟（血量低於 " .. LOW_HEALTH .. " 會飛升）")
         else
             button.Text = "保命底牌：關閉"
             button.BackgroundColor3 = Color3.fromRGB(150, 70, 70)
@@ -1741,11 +1680,11 @@ do
         end
     end)
 
-    -- 降落按鈕：在高空時，手動回到原本位置
-    descendButton.MouseButton1Click:Connect(function()
+    -- 結束躲避：在高空時，手動降落回到原本位置
+    endButton.MouseButton1Click:Connect(function()
         if escaping then
-            manualHold = true  -- 先不要再自動飛升
-            notify("手動降落，回到原位")
+            manualHold = true  -- 血量回到 LOW_HEALTH 以上之前，不會再自動飛升
+            notify("已結束躲避，回到原位")
             endEscape(true)
         else
             notify("目前不在高空")
