@@ -1565,14 +1565,17 @@ Players.PlayerRemoving:Connect(function(p)
 end)
 
 -- ========== 保命底牌（血量過低就飛到高空躲避，直到按「結束躲避」） ==========
--- 開啟後，只要血量低於 LOW_HEALTH 就瞬間原地升高 400，再瞬移到最高空，
--- 一直停在高空，直到你按「結束躲避」
+-- 開啟後，只要血量低於 LOW_HEALTH：
+-- 1. 瞬間原地上升 FIRST_HOP
+-- 2. 等待 HOP_WAIT 秒
+-- 3. 瞬移到最終高空 SKY_Y，一直停在那裡，直到你按「結束躲避」
 -- 不管陣營、不管附近有沒有人
 -- 全部用 do ... end 包起來，不新增主程式的 local 變數
 do
-    local LOW_HEALTH  = 1000    -- 血量低於這個數字就飛升
-    local FIRST_HOP   = 400     -- 第一下瞬間原地上升的高度
-    local SKY_Y       = 999999  -- 接著瞬移到的最終高度（絕對 Y 座標）
+    local LOW_HEALTH = 1000    -- 血量低於這個數字就飛升
+    local FIRST_HOP  = 300     -- 第一下瞬間原地上升的高度
+    local HOP_WAIT   = 0.5     -- 上升後，等待幾秒再瞬移到最終高空
+    local SKY_Y      = 99999   -- 最終瞬移到的高度（絕對 Y 座標）
 
     local button = makeBattleButton("保命底牌：關閉", Color3.fromRGB(150, 70, 70))
     button.LayoutOrder = 50              -- 放在返回按鈕上面
@@ -1586,6 +1589,7 @@ do
     local skyConnection = nil
     local monitorThread = nil
     local manualHold = false    -- 按過「結束躲避」後，要等血量回到 LOW_HEALTH 以上才會再次觸發
+    local hopToken = 0          -- 用來讓「結束躲避」能取消還在等待中的第二段瞬移
 
     FastAttackSettings.Escaping = false  -- 給「跟隨玩家」判斷：躲避中先暫停
 
@@ -1614,6 +1618,7 @@ do
 
     -- 結束躲避；returnBack = true 時盡量回到原本位置
     local function endEscape(returnBack)
+        hopToken = hopToken + 1   -- 讓還在等待中的「第二段瞬移」失效
         if skyConnection then skyConnection:Disconnect(); skyConnection = nil end
         FastAttackSettings.Escaping = false
         escaping = false
@@ -1635,16 +1640,22 @@ do
     local function startEscape(root)
         escaping = true
         anchorCFrame = root.CFrame
+        FastAttackSettings.Escaping = true
+        hopToken = hopToken + 1
+        local myToken = hopToken
 
         -- 第一下：瞬間原地上升 FIRST_HOP
-        local firstCFrame = anchorCFrame + Vector3.new(0, FIRST_HOP, 0)
-        root.CFrame = firstCFrame
+        root.CFrame = anchorCFrame + Vector3.new(0, FIRST_HOP, 0)
         root.AssemblyLinearVelocity = Vector3.zero
+        notify("血量低於 " .. LOW_HEALTH .. "，已上升 " .. FIRST_HOP .. "，準備飛升")
 
-        -- 緊接著：瞬移到最終高空，並開始每幀鎖住
-        FastAttackSettings.Escaping = true
-        startSky()
-        notify("血量低於 " .. LOW_HEALTH .. "，已飛升躲避（按「結束躲避」降落）")
+        -- 等待 HOP_WAIT 秒，再瞬移到最終高空並開始每幀鎖住
+        task.delay(HOP_WAIT, function()
+            -- 這段等待期間，如果被按了「結束躲避」或角色死亡，就不要再往上飛了
+            if myToken ~= hopToken or not escaping then return end
+            startSky()
+            notify("已飛升到高空躲避（按「結束躲避」降落）")
+        end)
     end
 
     -- 偵測主迴圈：只看自己的血量
