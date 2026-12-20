@@ -14,6 +14,7 @@ end
 
 local PlayerGui = Player:WaitForChild("PlayerGui")
 local ESPPanel = nil
+local ShopPanel = nil
 
 -- 顯示通知
 game.StarterGui:SetCore("SendNotification", {
@@ -282,6 +283,7 @@ local autoBattleButton = makeMainButton("自動攻擊設置",  Color3.fromRGB(22
 local espButton        = makeMainButton("ESP 玩家設定", Color3.fromRGB(180, 80, 200))
 local infoButton       = makeMainButton("顯示信息",      Color3.fromRGB(80, 120, 200))
 local flySettingsButton = makeMainButton("飛行設置",      Color3.fromRGB(150, 100, 255))
+local shopButton        = makeMainButton("商店",          Color3.fromRGB(230, 170, 60))
 
 -- 創建信息頁面面板
 local InfoPanel = Instance.new("Frame")
@@ -505,6 +507,232 @@ do
     end)
 end
 -- ========== 使用統計結束 ==========
+
+-- 創建商店面板
+ShopPanel = Instance.new("Frame")
+ShopPanel.Name = "ShopPanel"
+ShopPanel.Size = UDim2.new(0, 300, 0, 400)
+ShopPanel.Position = UDim2.new(0, 90, 0, 20)
+ShopPanel.BackgroundColor3 = Color3.fromRGB(0,0,0)
+ShopPanel.BackgroundTransparency = 0.1
+ShopPanel.Visible = false
+ShopPanel.Parent = ScreenGui
+
+local ShopPanelCorner = Instance.new("UICorner")
+ShopPanelCorner.CornerRadius = UDim.new(0.05, 0)
+ShopPanelCorner.Parent = ShopPanel
+
+-- 商店標題
+local shopTitle = Instance.new("TextLabel")
+shopTitle.Size = UDim2.new(1, 0, 0, 35)
+shopTitle.Position = UDim2.new(0, 0, 0, 0)
+shopTitle.BackgroundTransparency = 1
+shopTitle.Text = "商店"
+shopTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+shopTitle.TextScaled = true
+shopTitle.Font = Enum.Font.GothamBold
+shopTitle.Parent = ShopPanel
+
+-- 可上下滑動的商店內容
+local ShopScroll = Instance.new("ScrollingFrame")
+ShopScroll.Name = "ShopScroll"
+ShopScroll.Size = UDim2.new(1, 0, 1, -78)
+ShopScroll.Position = UDim2.new(0, 0, 0, 38)
+ShopScroll.BackgroundTransparency = 1
+ShopScroll.ScrollBarThickness = 4
+ShopScroll.ScrollBarImageColor3 = Color3.fromRGB(150, 150, 150)
+ShopScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+ShopScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+ShopScroll.ScrollingDirection = Enum.ScrollingDirection.Y
+ShopScroll.Active = true
+ShopScroll.Parent = ShopPanel
+
+local ShopListLayout = Instance.new("UIListLayout")
+ShopListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+ShopListLayout.Padding = UDim.new(0, 6)
+ShopListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+ShopListLayout.Parent = ShopScroll
+
+local ShopScrollPadding = Instance.new("UIPadding")
+ShopScrollPadding.PaddingTop = UDim.new(0, 4)
+ShopScrollPadding.PaddingBottom = UDim.new(0, 8)
+ShopScrollPadding.Parent = ShopScroll
+
+-- 分類標題
+local function makeShopSection(text)
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(0, 260, 0, 26)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = "── " .. text .. " ──"
+    lbl.TextColor3 = Color3.fromRGB(230, 170, 60)
+    lbl.TextScaled = true
+    lbl.Font = Enum.Font.GothamBold
+    lbl.Parent = ShopScroll
+end
+
+-- 商品按鈕：按下就呼叫對應的遠端事件購買
+local function makeShopButton(text, onClick)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0, 260, 0, 38)
+    btn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+    btn.Text = text
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.TextScaled = true
+    btn.Font = Enum.Font.Gotham
+    btn.Parent = ShopScroll
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+    btn.MouseButton1Click:Connect(function()
+        pcall(onClick)
+        game.StarterGui:SetCore("SendNotification", {
+            Title = "商店", Text = "已送出購買：" .. text, Duration = 2
+        })
+    end)
+    return btn
+end
+
+makeShopSection("Ability")
+makeShopButton("Geppo", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyHaki", "Geppo")
+        end)
+makeShopButton("Buso", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyHaki", "Buso")
+        end)
+makeShopButton("Soru", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyHaki", "Soru")
+        end)
+makeShopButton("Ken", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("KenTalk", "Buy")
+        end)
+
+makeShopSection("Sword")
+makeShopButton("Cutlass", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyItem", "Cutlass")
+        end)
+makeShopButton("Katana", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyItem", "Katana")
+        end)
+makeShopButton("Iron Mace", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyItem", "Iron Mace")
+        end)
+makeShopButton("Duel Katana", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyItem", "Duel Katana")
+        end)
+makeShopButton("Triple Katana", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyItem", "Triple Katana")
+        end)
+makeShopButton("Pipe", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyItem", "Pipe")
+        end)
+makeShopButton("Dual-Headed Blade", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyItem", "Dual-Headed Blade")
+        end)
+makeShopButton("Bisento", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyItem", "Bisento")
+        end)
+makeShopButton("Soul Cane", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyItem", "Soul Cane")
+        end)
+makeShopButton("Pole V2", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("ThunderGodTalk")
+        end)
+
+makeShopSection("Gun")
+makeShopButton("Musket", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyItem", "Musket")
+        end)
+makeShopButton("Slingshot", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyItem", "Slingshot")
+        end)
+makeShopButton("Flintlock", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyItem", "Flintlock")
+        end)
+makeShopButton("Refined Slingshot", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyItem", "Refined Slingshot")
+        end)
+makeShopButton("Dual Flintlock", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyItem", "Dual Flintlock")
+        end)
+makeShopButton("Cannon", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyItem", "Cannon")
+        end)
+makeShopButton("Kabucha", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BlackbeardReward", "Slingshot", "2")
+        end)
+
+makeShopSection("Accessory")
+makeShopButton("Black Cape", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyItem", "Black Cape")
+        end)
+makeShopButton("Swordsman Hat", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyItem", "Swordsman Hat")
+        end)
+makeShopButton("Tomoe Ring", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyItem", "Tomoe Ring")
+        end)
+
+makeShopSection("Melee")
+makeShopButton("Black Leg", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyBlackLeg")
+        end)
+makeShopButton("Electro", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyElectro")
+        end)
+makeShopButton("Fishman Karate", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyFishmanKarate")
+        end)
+makeShopButton("Dragon Claw", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BlackbeardReward", "DragonClaw", "1")
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BlackbeardReward", "DragonClaw", "2")
+        end)
+makeShopButton("Superhuman", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuySuperhuman")
+        end)
+makeShopButton("Death Step", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyDeathStep")
+        end)
+makeShopButton("Sharkman Karate", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuySharkmanKarate", true)
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuySharkmanKarate")
+        end)
+makeShopButton("Electric Claw", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyElectricClaw")
+        end)
+makeShopButton("Dragon Talon", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyDragonTalon")
+        end)
+makeShopButton("Godhuman", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyGodhuman")
+        end)
+makeShopButton("Sanguine Art", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BuySanguineArt")
+        end)
+
+makeShopSection("Misc")
+makeShopButton("Reset Start", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BlackbeardReward", "Refund", "1")
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BlackbeardReward", "Refund", "2")
+        end)
+
+-- 商店返回按鈕（固定在底部，不會跟著滑動）
+local shopBackButton = Instance.new("TextButton")
+shopBackButton.Size = UDim2.new(0, 260, 0, 40)
+shopBackButton.Position = UDim2.new(0, 20, 1, -36)
+shopBackButton.AnchorPoint = Vector2.new(0, 0)
+shopBackButton.BackgroundColor3 = Color3.fromRGB(200, 120, 80)
+shopBackButton.Text = "返回主頁"
+shopBackButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+shopBackButton.TextScaled = true
+shopBackButton.Font = Enum.Font.Gotham
+shopBackButton.Parent = ShopPanel
+Instance.new("UICorner", shopBackButton).CornerRadius = UDim.new(0, 8)
+
+shopBackButton.MouseButton1Click:Connect(function()
+    ShopPanel.Visible = false
+    MainPanel.Visible = true
+    updatePanelStatus()
+end)
+
+-- ========== 商店面板結束 ==========
 
 -- 創建自動戰鬥面板
 local BattlePanel = Instance.new("Frame")
@@ -1052,6 +1280,8 @@ infoButton.MouseButton1Click:Connect(function()
     BattlePanel.Visible = false
     SpeedPanel.Visible = false
     FlyPanel.Visible = false
+    if ESPPanel then ESPPanel.Visible = false end
+    if ShopPanel then ShopPanel.Visible = false end
     updatePanelStatus()
 end)
 
@@ -1066,6 +1296,8 @@ backButton.MouseButton1Click:Connect(function()
     BattlePanel.Visible = false
     SpeedPanel.Visible = false
     FlyPanel.Visible = false
+    if ESPPanel then ESPPanel.Visible = false end
+    if ShopPanel then ShopPanel.Visible = false end
     updatePanelStatus()
 end)
 
@@ -1076,6 +1308,8 @@ autoBattleButton.MouseButton1Click:Connect(function()
     BattlePanel.Visible = true
     SpeedPanel.Visible = false
     FlyPanel.Visible = false
+    if ESPPanel then ESPPanel.Visible = false end
+    if ShopPanel then ShopPanel.Visible = false end
     updatePanelStatus()
 end)
 
@@ -1086,6 +1320,8 @@ battleBackButton.MouseButton1Click:Connect(function()
     InfoPanel.Visible = false
     SpeedPanel.Visible = false
     FlyPanel.Visible = false
+    if ESPPanel then ESPPanel.Visible = false end
+    if ShopPanel then ShopPanel.Visible = false end
     updatePanelStatus()
 end)
 
@@ -1098,12 +1334,26 @@ speedButton.MouseButton1Click:Connect(function()
     updatePanelStatus()
 end)
 
+-- 商店按钮点击事件
+shopButton.MouseButton1Click:Connect(function()
+    MainPanel.Visible = false
+    InfoPanel.Visible = false
+    BattlePanel.Visible = false
+    SpeedPanel.Visible = false
+    FlyPanel.Visible = false
+    if ESPPanel then ESPPanel.Visible = false end
+    if ShopPanel then ShopPanel.Visible = true end
+    updatePanelStatus()
+end)
+
 -- 速度面板返回按钮事件
 speedBackButton.MouseButton1Click:Connect(function()
     SpeedPanel.Visible = false
     MainPanel.Visible = true
     InfoPanel.Visible = false
     BattlePanel.Visible = false
+    if ESPPanel then ESPPanel.Visible = false end
+    if ShopPanel then ShopPanel.Visible = false end
     updatePanelStatus()
 end)
 
@@ -1904,6 +2154,7 @@ flySettingsButton.MouseButton1Click:Connect(function()
     BattlePanel.Visible = false
     SpeedPanel.Visible = false
     if ESPPanel then ESPPanel.Visible = false end
+    if ShopPanel then ShopPanel.Visible = false end
     FlyPanel.Visible = true
     updatePanelStatus()
 end)
@@ -2021,6 +2272,9 @@ local function updatePanelStatus()
     elseif FlyPanel.Visible then
         IconButton.BackgroundColor3 = Color3.fromRGB(150, 100, 255)
         IconButton.BackgroundTransparency = 0
+    elseif ShopPanel and ShopPanel.Visible then
+        IconButton.BackgroundColor3 = Color3.fromRGB(230, 170, 60)
+        IconButton.BackgroundTransparency = 0
     elseif SpeedPanel.Visible then
         IconButton.BackgroundColor3 = Color3.fromRGB(100, 255, 255)
         IconButton.BackgroundTransparency = 0
@@ -2032,13 +2286,15 @@ end
 
 -- 圖標點擊事件
 IconButton.MouseButton1Click:Connect(function()
-    if MainPanel.Visible or InfoPanel.Visible or BattlePanel.Visible or SpeedPanel.Visible or FlyPanel.Visible or (ESPPanel and ESPPanel.Visible) then
+    if MainPanel.Visible or InfoPanel.Visible or BattlePanel.Visible or SpeedPanel.Visible or FlyPanel.Visible
+        or (ESPPanel and ESPPanel.Visible) or (ShopPanel and ShopPanel.Visible) then
         MainPanel.Visible = false
         InfoPanel.Visible = false
         BattlePanel.Visible = false
         SpeedPanel.Visible = false
         FlyPanel.Visible = false
         if ESPPanel then ESPPanel.Visible = false end
+        if ShopPanel then ShopPanel.Visible = false end
     else
         MainPanel.Visible = true
     end
@@ -2639,6 +2895,7 @@ espButton.MouseButton1Click:Connect(function()
     BattlePanel.Visible = false
     SpeedPanel.Visible = false
     FlyPanel.Visible = false
+    if ShopPanel then ShopPanel.Visible = false end
     ESPPanel.Visible = true
     updatePanelStatus()
 end)
