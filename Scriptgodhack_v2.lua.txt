@@ -570,6 +570,13 @@ local function makeShopSection(text)
     lbl.Parent = ShopScroll
 end
 
+-- 商店用的小通知
+local function notifyShop(text)
+    pcall(function()
+        game.StarterGui:SetCore("SendNotification", { Title = "商店", Text = text, Duration = 3 })
+    end)
+end
+
 -- 商品按鈕：按下就呼叫對應的遠端事件購買
 local function makeShopButton(text, onClick)
     local btn = Instance.new("TextButton")
@@ -711,6 +718,66 @@ makeShopSection("Misc")
 makeShopButton("Reset Start", function()
             ReplicatedStorage.Remotes.CommF_:InvokeServer("BlackbeardReward", "Refund", "1")
             ReplicatedStorage.Remotes.CommF_:InvokeServer("BlackbeardReward", "Refund", "2")
+        end)
+
+makeShopSection("Race")
+makeShopButton("Trade Race", function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BlackbeardReward", "Reroll", "1")
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("BlackbeardReward", "Reroll", "2")
+        end)
+makeShopButton("Race Ghoul", function()
+            local args = { [1] = "Ectoplasm", [2] = "Change", [3] = 4 }
+            ReplicatedStorage.Remotes.CommF_:InvokeServer(table.unpack(args))
+        end)
+makeShopButton("Race Cyborg", function()
+            local args = { [1] = "CyborgTrainer", [2] = "Buy" }
+            ReplicatedStorage.Remotes.CommF_:InvokeServer(table.unpack(args))
+        end)
+makeShopButton("Race Draco (Sea 3)", function()
+            -- 1. 請求進入該區域
+            ReplicatedStorage.Remotes.CommF_:InvokeServer(
+                "requestEntrance",
+                Vector3.new(5661.5322265625, 1013.0907592773438, -334.9649963378906)
+            )
+
+            -- 2. 平滑移動到龍族巫師（Dragon Wizard）面前，而不是瞬間瞬移
+            local targetPosition = Vector3.new(5814.42724609375, 1208.3267822265625, 884.5785522460938)
+            local char = Player.Character or Player.CharacterAdded:Wait()
+            local hrp = char:WaitForChild("HumanoidRootPart", 10)
+            if not hrp then
+                notifyShop("找不到角色，無法前往 Race Draco")
+                return
+            end
+
+            local DracoTween = game:GetService("TweenService")
+            local tween = DracoTween:Create(
+                hrp,
+                TweenInfo.new(2, Enum.EasingStyle.Linear),
+                { CFrame = CFrame.new(targetPosition) }
+            )
+            tween:Play()
+
+            -- 3. 等待抵達（最多等 15 秒，避免卡住整個腳本）
+            local waited = 0
+            while waited < 15 do
+                local char2 = Player.Character
+                local hrp2 = char2 and char2:FindFirstChild("HumanoidRootPart")
+                if hrp2 and (hrp2.Position - targetPosition).Magnitude < 3 then
+                    break
+                end
+                task.wait(0.1)
+                waited = waited + 0.1
+            end
+
+            -- 4. 和龍族巫師互動，開始龍族任務
+            local net = ReplicatedStorage:FindFirstChild("Modules") and ReplicatedStorage.Modules:FindFirstChild("Net")
+            local questRemote = net and net:FindFirstChild("RF/InteractDragonQuest")
+            if questRemote then
+                local args = { [1] = { ["NPC"] = "Dragon Wizard", ["Command"] = "DragonRace" } }
+                questRemote:InvokeServer(table.unpack(args))
+            else
+                notifyShop("找不到 RF/InteractDragonQuest，請確認版本")
+            end
         end)
 
 -- 商店返回按鈕（固定在底部，不會跟著滑動）
