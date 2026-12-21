@@ -3062,7 +3062,7 @@ local targetX = -16542  -- Tiki島 X 座標
 local targetZ = 1044    -- Tiki島 Z 座標
 local targetY = 200      -- 瞬移時停留的高度（半空中，避免卡進地形或海裡）
 local REPEAT_SECONDS   = 1.5   -- 自殺前，先持續瞬移幾秒讓位置「卡住」
-local POST_DEATH_HOLD  = 0.8 -- 自殺後，再繼續瞬移幾秒才完全停止
+local POST_DEATH_HOLD  = 4 -- 自殺後，再繼續瞬移幾秒才完全停止
 
 local function startFlyToTiki()
     if isFlyingToTiki then
