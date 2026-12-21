@@ -276,7 +276,6 @@ end
 -- 按鈕（由上到下）
 local teleportButton   = makeMainButton("自動海上飛行",  Color3.fromRGB(80, 200, 120))
 local stopButton       = makeMainButton("停止移動",      Color3.fromRGB(200, 80, 80))
-local flyToTikiButton  = makeMainButton("飛到 Tiki 島",  Color3.fromRGB(180, 100, 220))
 local espFruitButton   = makeMainButton("ESP 果實",      Color3.fromRGB(220, 130, 50))
 local speedButton      = makeMainButton("速度設置",      Color3.fromRGB(100, 180, 255))
 local autoBattleButton = makeMainButton("自動攻擊設置",  Color3.fromRGB(220, 150, 80))
@@ -345,10 +344,6 @@ stopCorner.Parent = stopButton
 local infoCorner = Instance.new("UICorner")
 infoCorner.CornerRadius = UDim.new(0, 8)
 infoCorner.Parent = infoButton
-
-local flyToTikiCorner = Instance.new("UICorner")
-flyToTikiCorner.CornerRadius = UDim.new(0, 8)
-flyToTikiCorner.Parent = flyToTikiButton
 
 local backCorner = Instance.new("UICorner")
 backCorner.CornerRadius = UDim.new(0, 8)
@@ -3047,127 +3042,6 @@ end
 -- 初始更新面板狀態
 updatePanelStatus()
 
--- ========== 到Tiki功能代碼開始（改版：自殺後繼續重複瞬移 0.8 秒才停止）==========
--- 原理：
--- 1. 每一幀都把角色瞬間傳到 Tiki 島座標，連續做 REPEAT_SECONDS 秒，
---    蓋過伺服器對移動距離的校正（跟保命底牌用的技巧一樣）。
--- 2. 時間到了之後自殺（血量歸零），但「不會馬上停止瞬移」：
---    自殺後繼續對同一個 HumanoidRootPart 瞬移 POST_DEATH_HOLD 秒，
---    這段期間角色可能在倒地/準備重生，繼續鎖住位置，之後才完全停止。
--- 3. 死後是否真的重生在 Tiki 島附近，取決於遊戲本身的重生規則，腳本無法保證。
-local isFlyingToTiki = false
-local tikiConnection = nil
-
-local targetX = -16542  -- Tiki島 X 座標
-local targetZ = 1044    -- Tiki島 Z 座標
-local targetY = 200      -- 瞬移時停留的高度（半空中，避免卡進地形或海裡）
-local REPEAT_SECONDS   = 1.5   -- 自殺前，先持續瞬移幾秒讓位置「卡住」
-local POST_DEATH_HOLD  = 4 -- 自殺後，再繼續瞬移幾秒才完全停止
-
-local function startFlyToTiki()
-    if isFlyingToTiki then
-        game.StarterGui:SetCore("SendNotification", {
-            Title = "前往 Tiki 島", Text = "正在前往中，請稍候", Duration = 2
-        })
-        return
-    end
-
-    local char = Player.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if not hrp or not hum then
-        warn("沒有找到角色，無法前往 Tiki 島")
-        return
-    end
-
-    isFlyingToTiki = true
-    local startTime = os.clock()
-    local hasKilled = false   -- 是否已經自殺過
-    local killTime = nil      -- 自殺的時間點
-    local heldRoot = hrp      -- 固定抓住這個 HumanoidRootPart，自殺後角色可能還是同一個，先抓著用
-
-    game.StarterGui:SetCore("SendNotification", {
-        Title = "前往 Tiki 島",
-        Text = "正在瞬移中，穩定後會自殺以重生到小島",
-        Duration = 3
-    })
-
-    if tikiConnection then tikiConnection:Disconnect(); tikiConnection = nil end
-
-    tikiConnection = RunService.Heartbeat:Connect(function()
-        if not isFlyingToTiki then
-            if tikiConnection then tikiConnection:Disconnect(); tikiConnection = nil end
-            return
-        end
-
-        local character = Player.Character
-        local root = character and character:FindFirstChild("HumanoidRootPart")
-        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-
-        if not hasKilled then
-            -- 階段一：還沒自殺，持續瞬移鎖住位置
-            if not root or not humanoid then
-                -- 角色不見了：中途失敗，直接結束
-                isFlyingToTiki = false
-                if tikiConnection then tikiConnection:Disconnect(); tikiConnection = nil end
-                return
-            end
-
-            root.CFrame = CFrame.new(targetX, targetY, targetZ)
-            root.AssemblyLinearVelocity = Vector3.zero
-            root.AssemblyAngularVelocity = Vector3.zero
-            heldRoot = root
-
-            if os.clock() - startTime >= REPEAT_SECONDS then
-                -- 時間到了：自殺，但不停止迴圈，進入階段二繼續瞬移
-                if humanoid.Health > 0 then
-                    humanoid.Health = 0
-                end
-                hasKilled = true
-                killTime = os.clock()
-                game.StarterGui:SetCore("SendNotification", {
-                    Title = "前往 Tiki 島",
-                    Text = "已自殺，繼續鎖住位置 " .. POST_DEATH_HOLD .. " 秒",
-                    Duration = 3
-                })
-            end
-
-        else
-            -- 階段二：已經自殺，繼續瞬移 POST_DEATH_HOLD 秒才完全停止
-            -- 角色重生後 Player.Character 可能還沒換成新的，或已經換了，兩種都嘗試鎖住
-            local rootToHold = root or heldRoot
-            if rootToHold and rootToHold.Parent then
-                pcall(function()
-                    rootToHold.CFrame = CFrame.new(targetX, targetY, targetZ)
-                    rootToHold.AssemblyLinearVelocity = Vector3.zero
-                    rootToHold.AssemblyAngularVelocity = Vector3.zero
-                end)
-            end
-
-            if os.clock() - killTime >= POST_DEATH_HOLD then
-                isFlyingToTiki = false
-                if tikiConnection then tikiConnection:Disconnect(); tikiConnection = nil end
-                game.StarterGui:SetCore("SendNotification", {
-                    Title = "前往 Tiki 島",
-                    Text = "已完成，等待重生",
-                    Duration = 3
-                })
-            end
-        end
-    end)
-end
--- ========== 飛到Tiki功能代碼結束 ==========
-
--- 飛到Tiki按鈕的點擊事件
-flyToTikiButton.MouseButton1Click:Connect(function()
-    startFlyToTiki()
-    
-    game.StarterGui:SetCore("SendNotification", {
-        Title = "提示",
-        Text = "正在飛往 Tiki 島...",
-        Duration = 3
-    })
-end)
 
 -- ========== ESP 功能代碼開始 ==========
 local espEnabled = false
