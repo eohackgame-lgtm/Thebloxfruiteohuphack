@@ -190,7 +190,128 @@ IconButton.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 IconButton.BackgroundTransparency = 0.5
 IconButton.Image = "rbxassetid://138136991120099"
 IconButton.ScaleType = Enum.ScaleType.Fit
+IconButton.Rotation = 0
 IconButton.Parent = ScreenGui
+
+-- ========== UI 共用元件：開關樣式 + 面板開啟動畫（在所有面板建立之前）==========
+local TweenService = game:GetService("TweenService")
+
+-- 記住每個面板「正常大小/位置」，動畫結束要變回去這個樣子
+local panelOriginal = {}
+local function capturePanelOriginal(panel)
+    if not panelOriginal[panel] then
+        panelOriginal[panel] = { Size = panel.Size, Position = panel.Position }
+    end
+end
+
+-- 面板從圖標的位置「由小變大」展開
+local function playPanelGrow(panel)
+    capturePanelOriginal(panel)
+    local orig = panelOriginal[panel]
+    local iconCenterX = IconButton.Position.X.Offset + IconButton.Size.X.Offset / 2
+    local iconCenterY = IconButton.Position.Y.Offset + IconButton.Size.Y.Offset / 2
+
+    panel.Size = UDim2.new(0, 0, 0, 0)
+    panel.Position = UDim2.new(0, iconCenterX, 0, iconCenterY)
+    panel.Visible = true
+
+    TweenService:Create(panel, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+        Size = orig.Size,
+        Position = orig.Position
+    }):Play()
+end
+
+-- 面板「由大變小」縮回圖標的位置，動畫結束才真正隱藏
+local function playPanelShrink(panel)
+    local orig = panelOriginal[panel] or { Size = panel.Size, Position = panel.Position }
+    local iconCenterX = IconButton.Position.X.Offset + IconButton.Size.X.Offset / 2
+    local iconCenterY = IconButton.Position.Y.Offset + IconButton.Size.Y.Offset / 2
+
+    local tween = TweenService:Create(panel, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+        Size = UDim2.new(0, 0, 0, 0),
+        Position = UDim2.new(0, iconCenterX, 0, iconCenterY)
+    })
+    tween:Play()
+    tween.Completed:Connect(function()
+        panel.Visible = false
+        panel.Size = orig.Size
+        panel.Position = orig.Position
+    end)
+end
+
+-- 把一個現有的開關按鈕（會把 BackgroundColor3 改成「開啟綠色」(80,200,120) 代表開啟）
+-- 包裝成左右滑動的開關樣式。不會動到按鈕原本的點擊事件和開關邏輯，純粹改外觀。
+local SWITCH_ON_COLOR = Color3.fromRGB(80, 200, 120)
+
+local function convertButtonToSwitch(btn, labelText)
+    local parent = btn.Parent
+    local originalLayoutOrder = btn.LayoutOrder
+    local originalPosition = btn.Position
+    local originalWidthScale = btn.Size.X.Scale
+    local originalWidthOffset = btn.Size.X.Offset
+
+    -- 新的一整排：左邊文字 + 右邊開關
+    local row = Instance.new("Frame")
+    row.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+    row.BorderSizePixel = 0
+    row.Size = UDim2.new(originalWidthScale, originalWidthOffset, 0, 46)
+    row.Position = originalPosition
+    row.LayoutOrder = originalLayoutOrder
+    row.Parent = parent
+    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 10)
+
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.Size = UDim2.new(1, -90, 1, 0)
+    nameLabel.Position = UDim2.new(0, 16, 0, 0)
+    nameLabel.Text = labelText
+    nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+    nameLabel.TextScaled = true
+    nameLabel.Font = Enum.Font.Gotham
+    nameLabel.Parent = row
+
+    -- 把原本的按鈕縮小變成開關本體，繼續保留它原本的點擊事件和開關邏輯
+    btn.Parent = row
+    btn.Size = UDim2.new(0, 54, 0, 28)
+    btn.Position = UDim2.new(1, -66, 0.5, -14)
+    btn.AutoButtonColor = false
+    btn.TextTransparency = 1          -- 原本按鈕自己的文字藏起來（邏輯還是會繼續改它，只是看不到）
+    btn.TextStrokeTransparency = 1
+    btn.LayoutOrder = 0
+
+    -- 把按鈕自己原本的圓角，改成「藥丸」形狀
+    local hasCorner = false
+    for _, child in ipairs(btn:GetChildren()) do
+        if child:IsA("UICorner") then
+            child.CornerRadius = UDim.new(1, 0)
+            hasCorner = true
+        end
+    end
+    if not hasCorner then
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
+    end
+
+    -- 圓形滑鈕
+    local knob = Instance.new("Frame")
+    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    knob.Size = UDim2.new(0, 22, 0, 22)
+    knob.Position = UDim2.new(0, 3, 0.5, -11)
+    knob.Parent = btn
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+    -- 開關本身的開啟判定顏色是固定的 (80,200,120)，監聽顏色變化，自動滑動圓鈕
+    local function syncKnob()
+        local isOn = btn.BackgroundColor3 == SWITCH_ON_COLOR
+        local targetPos = isOn and UDim2.new(1, -25, 0.5, -11) or UDim2.new(0, 3, 0.5, -11)
+        TweenService:Create(knob, TweenInfo.new(0.15, Enum.EasingStyle.Quad), { Position = targetPos }):Play()
+    end
+    btn:GetPropertyChangedSignal("BackgroundColor3"):Connect(syncKnob)
+    syncKnob()  -- 立刻依照目前顏色對一次位置
+
+    return row
+end
+-- ========== UI 共用元件結束 ==========
 
 -- 創建圓角效果
 local UICorner = Instance.new("UICorner")
@@ -206,6 +327,7 @@ MainPanel.BackgroundColor3 = Color3.fromRGB(0,0,0)
 MainPanel.BackgroundTransparency = 0.1
 MainPanel.Visible = false
 MainPanel.Parent = ScreenGui
+capturePanelOriginal(MainPanel)
 
 local MainPanelCorner = Instance.new("UICorner")
 MainPanelCorner.CornerRadius = UDim.new(0.05, 0)
@@ -257,32 +379,57 @@ end
 MainListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(updateMainScrollCanvas)
 task.defer(updateMainScrollCanvas)
 
--- 建立按鈕輔助函數
-local function makeMainButton(text, color)
+-- 建立按鈕輔助函數（hasArrow = 會不會進入下一層頁面，會的話右邊加上 >）
+local function makeMainButton(text, color, hasArrow)
     local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0, 260, 0, 42)
+    btn.Size = UDim2.new(0, 260, 0, 46)
     btn.BackgroundColor3 = color
-    btn.Text = text
-    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    btn.TextScaled = true
-    btn.Font = Enum.Font.Gotham
+    btn.Text = ""
+    btn.AutoButtonColor = true
     btn.Active = true
     btn.Selectable = true
     btn.Parent = MainScroll
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
+
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.Size = UDim2.new(1, hasArrow and -44 or -24, 1, 0)
+    nameLabel.Position = UDim2.new(0, 16, 0, 0)
+    nameLabel.Text = text
+    nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+    nameLabel.TextScaled = true
+    nameLabel.Font = Enum.Font.Gotham
+    nameLabel.Parent = btn
+
+    if hasArrow then
+        local arrow = Instance.new("TextLabel")
+        arrow.BackgroundTransparency = 1
+        arrow.Size = UDim2.new(0, 24, 1, 0)
+        arrow.Position = UDim2.new(1, -34, 0, 0)
+        arrow.Text = ">"
+        arrow.TextColor3 = Color3.fromRGB(200, 200, 200)
+        arrow.TextScaled = true
+        arrow.Font = Enum.Font.GothamBold
+        arrow.Parent = btn
+    end
+
     return btn
 end
 
--- 按鈕（由上到下）
-local teleportButton   = makeMainButton("自動海上飛行",  Color3.fromRGB(80, 200, 120))
-local stopButton       = makeMainButton("停止移動",      Color3.fromRGB(200, 80, 80))
-local espFruitButton   = makeMainButton("ESP 果實",      Color3.fromRGB(220, 130, 50))
-local speedButton      = makeMainButton("速度設置",      Color3.fromRGB(100, 180, 255))
-local autoBattleButton = makeMainButton("自動攻擊設置",  Color3.fromRGB(220, 150, 80))
-local espButton        = makeMainButton("ESP 玩家設定", Color3.fromRGB(180, 80, 200))
-local infoButton       = makeMainButton("顯示信息",      Color3.fromRGB(80, 120, 200))
-local flySettingsButton = makeMainButton("飛行設置",      Color3.fromRGB(150, 100, 255))
-local shopButton        = makeMainButton("商店",          Color3.fromRGB(230, 170, 60))
+-- 按鈕（由上到下）：會進入下一層頁面的，第三個參數傳 true，右邊會有 >
+local teleportButton   = makeMainButton("自動海上飛行",  Color3.fromRGB(80, 200, 120), false)
+local stopButton       = makeMainButton("停止移動",      Color3.fromRGB(200, 80, 80), false)
+local espFruitButton   = makeMainButton("ESP 果實",      Color3.fromRGB(220, 130, 50), false)
+local speedButton      = makeMainButton("速度設置",      Color3.fromRGB(100, 180, 255), true)
+local autoBattleButton = makeMainButton("自動攻擊設置",  Color3.fromRGB(220, 150, 80), true)
+local espButton        = makeMainButton("ESP 玩家設定", Color3.fromRGB(180, 80, 200), true)
+local infoButton       = makeMainButton("顯示信息",      Color3.fromRGB(80, 120, 200), true)
+local flySettingsButton = makeMainButton("飛行設置",      Color3.fromRGB(150, 100, 255), true)
+local shopButton        = makeMainButton("商店",          Color3.fromRGB(230, 170, 60), true)
+
+-- ESP 果實是單純開關（不會進入下一層），轉換成左右滑動的開關樣式
+convertButtonToSwitch(espFruitButton, "ESP 果實")
 
 -- 創建信息頁面面板
 local InfoPanel = Instance.new("Frame")
@@ -293,6 +440,7 @@ InfoPanel.BackgroundColor3 = Color3.fromRGB(0,0,0)
 InfoPanel.BackgroundTransparency = 0.1
 InfoPanel.Visible = false
 InfoPanel.Parent = ScreenGui
+capturePanelOriginal(InfoPanel)
 
 local InfoPanelCorner = Instance.new("UICorner")
 InfoPanelCorner.CornerRadius = UDim.new(0.05, 0)
@@ -512,6 +660,7 @@ ShopPanel.BackgroundColor3 = Color3.fromRGB(0,0,0)
 ShopPanel.BackgroundTransparency = 0.1
 ShopPanel.Visible = false
 ShopPanel.Parent = ScreenGui
+capturePanelOriginal(ShopPanel)
 
 local ShopPanelCorner = Instance.new("UICorner")
 ShopPanelCorner.CornerRadius = UDim.new(0.05, 0)
@@ -805,6 +954,7 @@ BattlePanel.BackgroundColor3 = Color3.fromRGB(0,0,0)
 BattlePanel.BackgroundTransparency = 0.1
 BattlePanel.Visible = false
 BattlePanel.Parent = ScreenGui
+capturePanelOriginal(BattlePanel)
 
 local BattlePanelCorner = Instance.new("UICorner")
 BattlePanelCorner.CornerRadius = UDim.new(0.05, 0)
@@ -869,9 +1019,11 @@ local respawnMarineButton = makeBattleButton("重生成海軍", Color3.fromRGB(6
 
 -- 自動攻擊開關按鈕
 local toggleAutoBattleButton = makeBattleButton("關閉自動攻擊", Color3.fromRGB(200, 80, 80))
+convertButtonToSwitch(toggleAutoBattleButton, "自動攻擊")
 
 -- ========== 自動 V4 功能 ==========
 local autoV4Button = makeBattleButton("自動開啟 V4：關閉", Color3.fromRGB(100, 100, 180))
+convertButtonToSwitch(autoV4Button, "自動開啟 V4")
 local autoV4Loop = nil
 
 -- 讀取 V4 狀態：回傳 (怒氣值, 是否已變身)，讀不到就回傳 nil
@@ -1012,6 +1164,7 @@ playerListPadding.Parent = playerListFrame
 -- 自動瞄準開關按鈕
 local autoAimButton = makeBattleButton("自動瞄準 開啟", Color3.fromRGB(100, 100, 100))
 autoAimButton.TextColor3 = Color3.fromRGB(180, 180, 180) -- 預設灰色，未選目標時禁用
+convertButtonToSwitch(autoAimButton, "自動瞄準")
 
 -- 返回按鈕
 local battleBackButton = makeBattleButton("返回主頁", Color3.fromRGB(200, 120, 80))
@@ -1025,6 +1178,7 @@ SpeedPanel.BackgroundColor3 = Color3.fromRGB(0,0,0)
 SpeedPanel.BackgroundTransparency = 0.1
 SpeedPanel.Visible = false
 SpeedPanel.Parent = ScreenGui
+capturePanelOriginal(SpeedPanel)
 
 local SpeedPanelCorner = Instance.new("UICorner")
 SpeedPanelCorner.CornerRadius = UDim.new(0.05, 0)
@@ -1118,6 +1272,7 @@ FlyPanel.BackgroundColor3 = Color3.fromRGB(0,0,0)
 FlyPanel.BackgroundTransparency = 0.1
 FlyPanel.Visible = false
 FlyPanel.Parent = ScreenGui
+capturePanelOriginal(FlyPanel)
 
 local FlyPanelCorner = Instance.new("UICorner")
 FlyPanelCorner.CornerRadius = UDim.new(0.05, 0)
@@ -1150,6 +1305,8 @@ toggleFlyButton.Parent = FlyPanel
 local toggleFlyCorner = Instance.new("UICorner")
 toggleFlyCorner.CornerRadius = UDim.new(0, 8)
 toggleFlyCorner.Parent = toggleFlyButton
+
+convertButtonToSwitch(toggleFlyButton, "自由飛行")
 
 -- 速度滑動條標籤
 local flySpeedLabel = Instance.new("TextLabel")
@@ -1891,6 +2048,7 @@ do
 
     local button = makeBattleButton("保命底牌：關閉", Color3.fromRGB(150, 70, 70))
     button.LayoutOrder = 50              -- 放在返回按鈕上面
+    convertButtonToSwitch(button, "保命底牌")
     local endButton = makeBattleButton("結束躲避", Color3.fromRGB(70, 130, 180))
     endButton.LayoutOrder = 51
     battleBackButton.LayoutOrder = 99
@@ -2346,21 +2504,35 @@ local function updatePanelStatus()
     end
 end
 
--- 圖標點擊事件
+-- 圖標點擊事件（先轉 360 度，再把面板從圖標位置展開/收回）
 IconButton.MouseButton1Click:Connect(function()
-    if MainPanel.Visible or InfoPanel.Visible or BattlePanel.Visible or SpeedPanel.Visible or FlyPanel.Visible
-        or (ESPPanel and ESPPanel.Visible) or (ShopPanel and ShopPanel.Visible) then
-        MainPanel.Visible = false
-        InfoPanel.Visible = false
-        BattlePanel.Visible = false
-        SpeedPanel.Visible = false
-        FlyPanel.Visible = false
-        if ESPPanel then ESPPanel.Visible = false end
-        if ShopPanel then ShopPanel.Visible = false end
+    -- 360 度旋轉動畫
+    IconButton.Rotation = 0
+    local spinTween = TweenService:Create(IconButton, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        Rotation = 360
+    })
+    spinTween:Play()
+    spinTween.Completed:Connect(function()
+        IconButton.Rotation = 0  -- 轉完歸零，避免角度一直往上累加
+    end)
+
+    local anyVisible = MainPanel.Visible or InfoPanel.Visible or BattlePanel.Visible or SpeedPanel.Visible or FlyPanel.Visible
+        or (ESPPanel and ESPPanel.Visible) or (ShopPanel and ShopPanel.Visible)
+
+    if anyVisible then
+        -- 關閉：把目前顯示中的那個面板縮回圖標位置
+        local allPanels = { MainPanel, InfoPanel, BattlePanel, SpeedPanel, FlyPanel, ESPPanel, ShopPanel }
+        for _, p in ipairs(allPanels) do
+            if p and p.Visible then
+                playPanelShrink(p)
+            end
+        end
+        task.delay(0.22, updatePanelStatus)
     else
-        MainPanel.Visible = true
+        -- 開啟：主選單從圖標位置展開
+        playPanelGrow(MainPanel)
+        updatePanelStatus()
     end
-    updatePanelStatus()
 end)
 
 -- ========== ESP 玩家設定功能 ==========
@@ -2384,6 +2556,7 @@ ESPPanel.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 ESPPanel.BackgroundTransparency = 0.1
 ESPPanel.Visible = false
 ESPPanel.Parent = ScreenGui
+capturePanelOriginal(ESPPanel)
 Instance.new("UICorner", ESPPanel).CornerRadius = UDim.new(0, 12)
 
 local espPanelTitle = Instance.new("TextLabel")
@@ -2405,6 +2578,7 @@ espToggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
 espToggleButton.TextScaled = true
 espToggleButton.Parent = ESPPanel
 Instance.new("UICorner", espToggleButton).CornerRadius = UDim.new(0, 8)
+convertButtonToSwitch(espToggleButton, "ESP 玩家")
 
 local levelToggleButton = Instance.new("TextButton")
 levelToggleButton.Size = UDim2.new(0, 260, 0, 40)
@@ -2415,6 +2589,7 @@ levelToggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
 levelToggleButton.TextScaled = true
 levelToggleButton.Parent = ESPPanel
 Instance.new("UICorner", levelToggleButton).CornerRadius = UDim.new(0, 8)
+convertButtonToSwitch(levelToggleButton, "顯示等級")
 
 local distanceToggleButton = Instance.new("TextButton")
 distanceToggleButton.Size = UDim2.new(0, 260, 0, 40)
@@ -2425,6 +2600,7 @@ distanceToggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
 distanceToggleButton.TextScaled = true
 distanceToggleButton.Parent = ESPPanel
 Instance.new("UICorner", distanceToggleButton).CornerRadius = UDim.new(0, 8)
+convertButtonToSwitch(distanceToggleButton, "顯示距離")
 
 local healthToggleButton = Instance.new("TextButton")
 healthToggleButton.Size = UDim2.new(0, 260, 0, 40)
@@ -2435,6 +2611,7 @@ healthToggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
 healthToggleButton.TextScaled = true
 healthToggleButton.Parent = ESPPanel
 Instance.new("UICorner", healthToggleButton).CornerRadius = UDim.new(0, 8)
+convertButtonToSwitch(healthToggleButton, "顯示血量")
 
 local espOrderHint = Instance.new("TextLabel")
 espOrderHint.Size = UDim2.new(0, 260, 0, 42)
@@ -2535,6 +2712,7 @@ do
     followButton.TextScaled = true
     followButton.Parent = espScroll
     Instance.new("UICorner", followButton).CornerRadius = UDim.new(0, 8)
+    convertButtonToSwitch(followButton, "跟隨玩家")
 
     espBackButton.Position = UDim2.new(0, 20, 0, 490)
 
